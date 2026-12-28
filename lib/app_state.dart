@@ -1,7 +1,9 @@
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'content.dart';
 import 'strings.dart';
@@ -428,6 +430,21 @@ class AppState extends ChangeNotifier {
     }
 
     return buf.toString().trim();
+  }
+
+  /// Uploads a snapshot of student progress to Supabase.
+  /// This is a one-way demonstration backup.
+  Future<void> syncDemoBackup() async {
+    // Save the latest student data locally first.
+    await _save();
+
+    // Convert all student records into JSON-compatible data.
+    final snapshot = students.map((student) => student.toJson()).toList();
+
+    // Upload the snapshot to Supabase.
+    await Supabase.instance.client.from('demo_backups').insert({
+      'backup_data': snapshot,
+    });
   }
 }
 

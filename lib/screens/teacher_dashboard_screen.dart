@@ -169,6 +169,33 @@ class TeacherDashboardScreen extends StatelessWidget {
     );
   }
 
+Future<void> _syncToCloud(BuildContext context, AppState app) async {
+  try {
+    await app.syncDemoBackup();
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Student data uploaded successfully!'),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  } catch (error) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Cloud backup failed: $error'),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+}
+
+
   Future<void> _confirmDelete(
     BuildContext context,
     AppState app,
@@ -309,6 +336,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                 const SizedBox(height: 10),
 
                 // Bottom Centered Pill Button
+                // Copy Report Button
                 Center(
                   child: ElevatedButton.icon(
                     onPressed: students.isEmpty
@@ -335,6 +363,37 @@ class TeacherDashboardScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+
+                const SizedBox(height: 14),
+
+                // Sync to Cloud Button
+                Center(
+                  child: ElevatedButton.icon(
+                    onPressed: students.isEmpty
+                        ? null
+                        : () => _syncToCloud(context, app),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                      elevation: 2,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 26,
+                        vertical: 14,
+                      ),
+                      shape: const StadiumBorder(),
+                      textStyle: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.cloud_upload_rounded,
+                      size: 20,
+                    ),
+                    label: const Text('Sync to Cloud'),
+                  ),
+                ),
+
                 const SizedBox(height: 12),
               ],
             ),

@@ -3,12 +3,27 @@ import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'screens/profile_screen.dart';
 import 'widgets.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize Supabase
+  await Supabase.initialize(
+    url: 'https://cwcmhqsemrffhuxzynrb.supabase.co',
+    publishableKey: 'sb_publishable_IFRHLnSWn-GdkVG57DeQPw_psPMSu5v',
+  );
+
+  // Keep existing offline functionality
   final app = AppState();
   await app.load();
-  runApp(AppScope(state: app, child: const ShikshaSetuApp()));
+
+  runApp(
+    AppScope(
+      state: app,
+      child: const ShikshaSetuApp(),
+    ),
+  );
 }
 
 class ShikshaSetuApp extends StatelessWidget {
