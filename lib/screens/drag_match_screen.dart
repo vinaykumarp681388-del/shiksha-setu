@@ -4,8 +4,21 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../content.dart';
+import '../strings.dart';
 import '../widgets.dart';
 import 'result_screen.dart';
+
+class _DragEntry {
+  final int id;
+  final Item item;
+  final String label;
+
+  const _DragEntry({
+    required this.id,
+    required this.item,
+    required this.label,
+  });
+}
 
 class DragMatchScreen extends StatefulWidget {
   final Subject subject;
@@ -20,66 +33,131 @@ class DragMatchScreen extends StatefulWidget {
 }
 
 class _DragMatchScreenState extends State<DragMatchScreen> {
-  late List<Item> _targets;
-  late List<Item> _labels;
-  final Set<String> _matchedKeys = <String>{};
-  String? _selectedLabelKey;
+  List<_DragEntry> _targets = const [];
+  List<_DragEntry> _labels = const [];
+  final Set<int> _matchedIds = <int>{};
+  int? _selectedLabelId;
   int _mistakes = 0;
   String? _feedbackText;
   bool _feedbackGood = false;
+  TextbookMedium? _lastMedium;
 
   @override
-  void initState() {
-    super.initState();
-    final items = pickDragItems(widget.subject.id, count: 4);
-    _targets = List<Item>.from(items);
-    _labels = List<Item>.from(items)..shuffle(Random());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppScope.of(context);
+    final medium = resolveContentMedium(
+      studentMedium: app.current?.textbookMedium,
+      uiIsKannada: app.lang == Lang.kn,
+    );
+    if (_lastMedium != medium) {
+      _lastMedium = medium;
+      _setupGame(medium);
+    }
   }
 
-  String _labelFor(Item item) {
+  String _labelFor(Item item, TextbookMedium medium) {
+    final lessonId = widget.subject.id == 'maths' ? 'math_numerals' : null;
+    final view = resolveLegacyItemText(
+      subjectId: widget.subject.id,
+      lessonId: lessonId,
+      item: item,
+      medium: medium,
+      separator: ' / ',
+    );
+
     switch (widget.subject.id) {
       case 'kannada':
       case 'english':
-        return '${item.symbol} - ${item.word}';
+        final sym = view.symbol ?? '';
+        final word = view.word ?? '';
+        if (sym.isEmpty || word.isEmpty) {
+          return '';
+        }
+        return '$sym - $word';
       case 'maths':
-        return '${item.symbol} (${item.sound})';
+        final sym = view.symbol ?? '';
+        final word = view.word ?? '';
+        if (sym.isEmpty || word.isEmpty) {
+          return '';
+        }
+        return '$sym ($word)';
       default:
-        return item.word;
+        return view.word ?? '';
     }
   }
 
-  void _tryMatch(String labelKey, String targetKey) {
-    if (_matchedKeys.contains(targetKey) || _matchedKeys.contains(labelKey)) {
+  String _eduFeedback(TextbookMedium medium, String key) => formatForMedium(
+    medium,
+    kn: tr(Lang.kn, key),
+    en: tr(Lang.en, key),
+    separator: ' / ',
+  );
+
+  void _setupGame(TextbookMedium medium) {
+    final items = pickDragItems(widget.subject.id, count: 4);
+    final entries = <_DragEntry>[];
+    final seenLabels = <String>{};
+    var nextId = 0;
+
+    for (final item in items) {
+      final label = _labelFor(item, medium).trim();
+      if (label.isEmpty || !seenLabels.add(label)) {
+        continue;
+      }
+      entries.add(_DragEntry(id: nextId, item: item, label: label));
+      nextId += 1;
+    }
+
+    _targets = entries;
+    _labels = List<_DragEntry>.from(entries)..shuffle(Random());
+    _matchedIds.clear();
+    _selectedLabelId = null;
+    _mistakes = 0;
+    _feedbackText = null;
+    _feedbackGood = false;
+  }
+
+  void _tryMatch(int labelId, int targetId) {
+    if (_matchedIds.contains(targetId) || _matchedIds.contains(labelId)) {
       return;
     }
     final app = AppScope.of(context);
+    final medium =
+        _lastMedium ??
+        resolveContentMedium(
+          studentMedium: app.current?.textbookMedium,
+          uiIsKannada: app.lang == Lang.kn,
+        );
 
-    if (labelKey == targetKey) {
+    if (labelId == targetId) {
       setState(() {
-        _matchedKeys.add(targetKey);
-        _selectedLabelKey = null;
-        _feedbackText = app.t('matched');
+        _matchedIds.add(targetId);
+        _selectedLabelId = null;
+        _feedbackText = _eduFeedback(medium, 'matched');
         _feedbackGood = true;
       });
 
-      if (_matchedKeys.length == _targets.length) {
-        _finishGame();
+      if (_matchedIds.length == _targets.length) {
+        _finishGame(medium);
       }
     } else {
       setState(() {
         _mistakes += 1;
-        _selectedLabelKey = null;
-        _feedbackText = app.t('try_again');
+        _selectedLabelId = null;
+        _feedbackText = _eduFeedback(medium, 'try_again');
         _feedbackGood = false;
       });
     }
   }
 
-  void _finishGame() {
+  void _finishGame(TextbookMedium medium) {
     final app = AppScope.of(context);
     final points = max(20, 40 - (_mistakes * 5));
     final stars = _mistakes == 0 ? 3 : (_mistakes <= 2 ? 2 : 1);
     final newBadges = app.recordGame(widget.subject.id, points);
+    final summary =
+        '${_eduFeedback(medium, 'all_matched')} (${_matchedIds.length}/${_targets.length})';
 
     Future<void>.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) {
@@ -89,8 +167,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
         MaterialPageRoute<void>(
           builder: (resultContext) => ResultScreen(
             title: app.t('drag_match'),
-            summaryText:
-                '${app.t('all_matched')} (${_matchedKeys.length}/${_targets.length})',
+            summaryText: summary,
             stars: stars,
             pointsEarned: points,
             newBadgeIds: newBadges,
@@ -111,6 +188,43 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+
+    if (_targets.length < 2) {
+      return AppPage(
+        title: app.t('drag_match'),
+        appBarColor: kGreen,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SoftCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('📭', style: TextStyle(fontSize: 44)),
+                  const SizedBox(height: 12),
+                  Text(
+                    app.t('content_not_available_title'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2433),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    style: kBigButton,
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(app.t('back')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return AppPage(
       title: app.t('drag_match'),
@@ -147,7 +261,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                 SubjectProgressBar(
                   progress: _targets.isEmpty
                       ? 0
-                      : _matchedKeys.length / _targets.length,
+                      : _matchedIds.length / _targets.length,
                   color: kGreen,
                   height: 10,
                   showLabel: true,
@@ -183,7 +297,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                 ],
                 const SizedBox(height: 18),
 
-                // 4 Emoji Picture Drop Targets
+                // Emoji Picture Drop Targets (keyed by stable integer ID)
                 Wrap(
                   spacing: spacing,
                   runSpacing: spacing,
@@ -191,22 +305,21 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                     for (final target in _targets)
                       SizedBox(
                         width: tileWidth,
-                        child: DragTarget<String>(
+                        child: DragTarget<int>(
                           onWillAcceptWithDetails: (_) =>
-                              !_matchedKeys.contains(target.symbol),
+                              !_matchedIds.contains(target.id),
                           onAcceptWithDetails: (details) =>
-                              _tryMatch(details.data, target.symbol),
+                              _tryMatch(details.data, target.id),
                           builder: (context, candidateData, rejectedData) {
-                            final isMatched =
-                                _matchedKeys.contains(target.symbol);
+                            final isMatched = _matchedIds.contains(target.id);
                             final isHovering = candidateData.isNotEmpty;
 
                             return InkWell(
                               borderRadius: BorderRadius.circular(20),
                               onTap: () {
-                                final selected = _selectedLabelKey;
+                                final selected = _selectedLabelId;
                                 if (selected != null && !isMatched) {
-                                  _tryMatch(selected, target.symbol);
+                                  _tryMatch(selected, target.id);
                                 }
                               },
                               child: AnimatedContainer(
@@ -236,7 +349,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                                     FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Text(
-                                        target.emoji,
+                                        target.item.emoji,
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(fontSize: 44),
                                       ),
@@ -254,7 +367,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                                               BorderRadius.circular(999),
                                         ),
                                         child: Text(
-                                          _labelFor(target),
+                                          target.label,
                                           textAlign: TextAlign.center,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
@@ -297,15 +410,15 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // 4 Shuffled Draggable Labels (also tappable!)
+                // Shuffled Draggable Labels (also tappable!)
                 Wrap(
                   spacing: spacing,
                   runSpacing: spacing,
                   alignment: WrapAlignment.center,
                   children: [
-                    for (final item in _labels)
-                      if (!_matchedKeys.contains(item.symbol))
-                        _buildDraggableLabel(item),
+                    for (final entry in _labels)
+                      if (!_matchedIds.contains(entry.id))
+                        _buildDraggableLabel(entry),
                   ],
                 ),
               ],
@@ -316,21 +429,20 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
     );
   }
 
-  Widget _buildDraggableLabel(Item item) {
-    final text = _labelFor(item);
-    final isSelected = _selectedLabelKey == item.symbol;
+  Widget _buildDraggableLabel(_DragEntry entry) {
+    final isSelected = _selectedLabelId == entry.id;
 
     final chip = _LabelChip(
-      text: text,
+      text: entry.label,
       isSelected: isSelected,
     );
 
-    return Draggable<String>(
-      data: item.symbol,
+    return Draggable<int>(
+      data: entry.id,
       feedback: Material(
         color: Colors.transparent,
         child: _LabelChip(
-          text: text,
+          text: entry.label,
           isSelected: true,
           elevated: true,
         ),
@@ -343,7 +455,7 @@ class _DragMatchScreenState extends State<DragMatchScreen> {
         borderRadius: BorderRadius.circular(18),
         onTap: () {
           setState(() {
-            _selectedLabelKey = isSelected ? null : item.symbol;
+            _selectedLabelId = isSelected ? null : entry.id;
           });
         },
         child: chip,

@@ -7,12 +7,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'content.dart';
 import 'strings.dart';
+import 'subject_assessment_models.dart';
 
 /// Represents a single student profile and their offline progress.
 class Student {
   final String id;
   String name;
   String avatar;
+  int? studentClass;
+  TextbookMedium? textbookMedium;
+  final Map<String, SelectedSubjectConfig> selectedSubjects;
   int score;
   int quizzes;
   int games;
@@ -21,11 +25,15 @@ class Student {
   final Map<String, int> right;
   final Map<String, int> total;
   final Set<String> badges;
+  final List<SubjectAssessmentResult> assessmentResults;
 
   Student({
     required this.id,
     required this.name,
     required this.avatar,
+    this.studentClass,
+    this.textbookMedium,
+    Map<String, SelectedSubjectConfig>? selectedSubjects,
     this.score = 0,
     this.quizzes = 0,
     this.games = 0,
@@ -34,9 +42,13 @@ class Student {
     Map<String, int>? right,
     Map<String, int>? total,
     Set<String>? badges,
-  }) : right = right ?? <String, int>{},
+    List<SubjectAssessmentResult>? assessmentResults,
+  }) : selectedSubjects =
+           selectedSubjects ?? <String, SelectedSubjectConfig>{},
+       right = right ?? <String, int>{},
        total = total ?? <String, int>{},
-       badges = badges ?? <String>{};
+       badges = badges ?? <String>{},
+       assessmentResults = assessmentResults ?? <SubjectAssessmentResult>[];
 
   /// Student level increases every 100 points.
   int get level => (score ~/ 100) + 1;
@@ -70,6 +82,11 @@ class Student {
     'id': id,
     'name': name,
     'avatar': avatar,
+    'studentClass': studentClass,
+    'textbookMedium': textbookMedium?.code,
+    'selectedSubjects': selectedSubjects.map(
+      (key, value) => MapEntry(key, value.toJson()),
+    ),
     'score': score,
     'quizzes': quizzes,
     'games': games,
@@ -78,18 +95,61 @@ class Student {
     'right': right,
     'total': total,
     'badges': badges.toList(),
+    'assessmentResults': assessmentResults.map((r) => r.toJson()).toList(),
   };
 
   /// Restores a [Student] from a decoded JSON map.
+  /// Legacy records missing `studentClass` safely load with `null` (unassigned).
   factory Student.fromJson(Map<String, dynamic> json) {
     final rawRight = json['right'];
     final rawTotal = json['total'];
     final rawBadges = json['badges'];
+    final rawAssessmentResults = json['assessmentResults'];
+    final parsedAssessmentResults = <SubjectAssessmentResult>[];
+    if (rawAssessmentResults is List) {
+      for (final entry in rawAssessmentResults) {
+        if (entry is Map) {
+          parsedAssessmentResults.add(
+            SubjectAssessmentResult.fromJson(Map<String, dynamic>.from(entry)),
+          );
+        }
+      }
+    }
+    final rawClass = json['studentClass'];
+    final parsedClass = rawClass is num ? rawClass.toInt() : null;
+    final validClass =
+        parsedClass != null &&
+            parsedClass >= AppState.minClass &&
+            parsedClass <= AppState.maxClass
+        ? parsedClass
+        : null;
+    final parsedMedium = tryParseTextbookMedium(json['textbookMedium']);
+    final rawSelected = json['selectedSubjects'];
+    final parsedSelected = <String, SelectedSubjectConfig>{};
+    if (rawSelected is Map) {
+      for (final entry in rawSelected.entries) {
+        final rawValue = entry.value;
+        if (rawValue is Map) {
+          final config = SelectedSubjectConfig.fromJson(
+            Map<String, dynamic>.from(rawValue),
+          );
+          final key = config.subjectId.isNotEmpty
+              ? config.subjectId
+              : entry.key.toString().trim();
+          if (key.isNotEmpty) {
+            parsedSelected[key] = config.copyWith(subjectId: key);
+          }
+        }
+      }
+    }
 
     return Student(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
       avatar: (json['avatar'] ?? '👧').toString(),
+      studentClass: validClass,
+      textbookMedium: parsedMedium,
+      selectedSubjects: parsedSelected,
       score: (json['score'] as num?)?.toInt() ?? 0,
       quizzes: (json['quizzes'] as num?)?.toInt() ?? 0,
       games: (json['games'] as num?)?.toInt() ?? 0,
@@ -108,6 +168,7 @@ class Student {
       badges: rawBadges is List
           ? rawBadges.map((e) => e.toString()).toSet()
           : <String>{},
+      assessmentResults: parsedAssessmentResults,
     );
   }
 }
@@ -180,6 +241,8 @@ BadgeInfo? findBadge(String id) {
 /// Application state persisted locally via `shared_preferences`.
 class AppState extends ChangeNotifier {
   static const String teacherPin = '1234';
+  static const int minClass = 1;
+  static const int maxClass = 10;
   static const String _langKey = 'shiksha_lang';
   static const String _studentsKey = 'shiksha_students';
   static const List<String> _requiredSubjects = [
@@ -256,16 +319,180 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds a new student profile locally.
-  void addStudent(String name, String avatar) {
+  /// Returns all students assigned to [studentClass] (1 to 10).
+  /// Throws a [RangeError] if [studentClass] is outside 1..10.
+  List<Student> studentsInClass(int studentClass) {
+    _validateClass(studentClass);
+    return students.where((s) => s.studentClass == studentClass).toList();
+  }
+
+  /// Returns all students whose class has not yet been assigned (`null`).
+  List<Student> get unassignedStudents =>
+      students.where((s) => s.studentClass == null).toList();
+
+  void _validateClass(int studentClass) {
+    if (studentClass < minClass || studentClass > maxClass) {
+      throw RangeError.range(
+        studentClass,
+        minClass,
+        maxClass,
+        'studentClass',
+      );
+    }
+  }
+
+  /// Updates the assigned class (`1..10`, or `null` for unassigned) of the
+  /// student matching [studentId].
+  void updateStudentClass(String studentId, int? studentClass) {
+    if (studentClass != null) {
+      _validateClass(studentClass);
+    }
+    final index = students.indexWhere((s) => s.id == studentId);
+    if (index == -1) {
+      return;
+    }
+    students[index].studentClass = studentClass;
+    _changed();
+  }
+
+  /// Updates the textbook instruction medium preference ([TextbookMedium], or
+  /// `null` if not set) for the student matching [studentId].
+  /// Independent of the app interface language ([lang]).
+  /// Does not delete previous subject selections or learning progress.
+  void updateStudentMedium(String studentId, TextbookMedium? medium) {
+    final index = students.indexWhere((s) => s.id == studentId);
+    if (index == -1) {
+      return;
+    }
+    students[index].textbookMedium = medium;
+    _changed();
+  }
+
+  /// Finds a [CurriculumSubject] by its stable [subjectId] in the Karnataka
+  /// catalogue, or `null` if unknown.
+  CurriculumSubject? findCurriculumSubject(String subjectId) {
+    for (final subject in kKarnatakaSubjects) {
+      if (subject.id == subjectId) {
+        return subject;
+      }
+    }
+    return null;
+  }
+
+  /// Returns catalogue subjects available for [student]'s assigned class and
+  /// textbook medium (returns empty if either is unset).
+  List<CurriculumSubject> availableSubjectsForStudent(
+    Student student, {
+    TextbookMedium? mediumOverride,
+  }) {
+    final cls = student.studentClass;
+    final medium = mediumOverride ?? student.textbookMedium;
+    if (cls == null || medium == null) {
+      return const [];
+    }
+    return getSubjectsFor(cls, medium);
+  }
+
+  /// Returns textbook edition records matching [student]'s class and medium
+  /// (plus bilingual editions by default) for [subjectId].
+  List<TextbookRecord> availableTextbooksForStudent(
+    Student student,
+    String subjectId, {
+    TextbookMedium? mediumOverride,
+    LanguageSlot? languageSlot,
+    String? academicYear,
+    bool includeBilingual = true,
+  }) {
+    final cls = student.studentClass;
+    final medium = mediumOverride ?? student.textbookMedium;
+    if (cls == null || medium == null) {
+      return const [];
+    }
+    return getTextbooksFor(
+      subjectId: subjectId,
+      studentClass: cls,
+      medium: medium,
+      languageSlot: languageSlot,
+      academicYear: academicYear,
+      includeBilingual: includeBilingual,
+    );
+  }
+
+  /// Saves validated textbook medium and subject/edition selections for
+  /// [studentId]. Unknown subject IDs, unsupported language slots, and
+  /// mismatched textbook IDs are safely dropped without losing historical
+  /// `right`/`total` progress.
+  void saveStudentCurriculum(
+    String studentId, {
+    TextbookMedium? medium,
+    required Map<String, SelectedSubjectConfig> selections,
+  }) {
+    final index = students.indexWhere((s) => s.id == studentId);
+    if (index == -1) {
+      return;
+    }
+
+    final validTextbookMap = <String, TextbookRecord>{
+      for (final record in kKarnatakaTextbooks) record.id: record,
+    };
+
+    final sanitized = <String, SelectedSubjectConfig>{};
+    for (final entry in selections.entries) {
+      final subject = findCurriculumSubject(entry.key);
+      if (subject == null) {
+        continue;
+      }
+
+      final rawSlot = entry.value.languageSlot;
+      final validSlot =
+          (rawSlot != null && subject.supportedLanguageSlots.contains(rawSlot))
+          ? rawSlot
+          : null;
+
+      final validTextbookIds = entry.value.textbookIds
+          .where((id) {
+            final record = validTextbookMap[id];
+            return record != null && record.subjectId == subject.id;
+          })
+          .toSet()
+          .toList();
+
+      sanitized[subject.id] = SelectedSubjectConfig(
+        subjectId: subject.id,
+        languageSlot: validSlot,
+        textbookIds: validTextbookIds,
+      );
+    }
+
+    final student = students[index];
+    student.textbookMedium = medium;
+    student.selectedSubjects
+      ..clear()
+      ..addAll(sanitized);
+    _changed();
+  }
+
+  /// Adds a new student profile locally with an optional [studentClass]
+  /// (`1..10`, or `null` for unassigned) and optional [textbookMedium].
+  void addStudent(
+    String name,
+    String avatar, {
+    int? studentClass,
+    TextbookMedium? textbookMedium,
+  }) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       return;
+    }
+    if (studentClass != null) {
+      _validateClass(studentClass);
     }
     final student = Student(
       id: 's_${DateTime.now().microsecondsSinceEpoch}',
       name: trimmed,
       avatar: avatar,
+      studentClass: studentClass,
+      textbookMedium: textbookMedium,
     );
     students.add(student);
     _changed();
@@ -359,6 +586,44 @@ class AppState extends ChangeNotifier {
     return newlyEarned;
   }
 
+  /// Records a completed Subject Assessment for the current student, saving
+  /// full chapter-wise and difficulty-wise analytics separately in
+  /// [Student.assessmentResults] without altering chapter/legacy quiz accuracy
+  /// maps (`right`, `total`, `quizzes`). Updates score, streak, and applicable
+  /// badges (`score100`, `streak3`, `perfect`). Returns newly earned badge IDs.
+  List<String> recordSubjectAssessment(SubjectAssessmentResult result) {
+    final s = current;
+    if (s == null || result.totalQuestions <= 0) {
+      return const [];
+    }
+    _updateStreak(s);
+    s.score += result.pointsEarned;
+    s.assessmentResults.add(result);
+
+    final newlyEarned = _award(
+      s,
+      perfect: result.correctCount == result.totalQuestions,
+    );
+    _changed();
+    return newlyEarned;
+  }
+
+  /// Returns the latest saved [SubjectAssessmentResult] matching
+  /// [assessmentId] for the active student, or `null` if none exists.
+  SubjectAssessmentResult? latestAssessmentResult(String assessmentId) {
+    final s = current;
+    if (s == null) {
+      return null;
+    }
+    for (var i = s.assessmentResults.length - 1; i >= 0; i--) {
+      final entry = s.assessmentResults[i];
+      if (entry.assessmentId == assessmentId) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   /// Records a completed game for the current student.
   /// Returns the list of newly earned badge IDs.
   List<String> recordGame(String subjectId, int pointsEarned) {
@@ -419,14 +684,30 @@ class AppState extends ChangeNotifier {
           })
           .join(' | ');
 
+      final classLabel = s.studentClass == null
+          ? 'Unassigned'
+          : 'Class ${s.studentClass}';
+      final mediumSuffix = s.textbookMedium == null
+          ? ''
+          : ' · ${s.textbookMedium!.titleEn}';
+
       buf
-        ..writeln('${i + 1}. ${s.avatar} ${s.name}')
+        ..writeln('${i + 1}. ${s.avatar} ${s.name} ($classLabel$mediumSuffix)')
         ..writeln(
           '   Score: ${s.score} | Level: ${s.level} | Quizzes: ${s.quizzes} | '
           'Games: ${s.games} | Accuracy: $acc% | Streak: ${s.streak}d | '
           'Last Active: $last',
         )
         ..writeln('   Subjects: $subjectStats');
+
+      if (s.assessmentResults.isNotEmpty) {
+        final latest = s.assessmentResults.last;
+        buf.writeln(
+          '   Subject Assessments: ${s.assessmentResults.length} '
+          '(Latest ${latest.subjectId}: ${latest.correctCount}/${latest.totalQuestions}, '
+          '${latest.percentage}%)',
+        );
+      }
     }
 
     return buf.toString().trim();

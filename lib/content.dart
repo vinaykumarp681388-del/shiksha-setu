@@ -2,6 +2,15 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'curriculum_catalogue.dart';
+import 'curriculum_models.dart';
+import 'maths_question_bank.dart';
+
+export 'chapter_learning_data.dart';
+export 'curriculum_catalogue.dart';
+export 'curriculum_models.dart';
+export 'maths_question_bank.dart';
+
 /// A learning subject containing one or more lessons.
 class Subject {
   final String id;
@@ -27,13 +36,132 @@ class Lesson {
   final String titleEn;
   final List<Item> items;
 
+  /// Explicitly marks lessons whose primary symbols/words teach a specific
+  /// target script or language (e.g. Kannada alphabet, English alphabet, or
+  /// Kannada numerals) independent of [TextbookMedium].
+  final bool isTargetLanguage;
+
   const Lesson({
     required this.id,
     required this.subjectId,
     required this.titleKn,
     required this.titleEn,
     required this.items,
+    this.isTargetLanguage = false,
   });
+}
+
+/// Medium-resolved text view of a legacy [Item] without duplicating source rows.
+class LegacyItemText {
+  final String? symbol;
+  final String? sound;
+  final String? word;
+  final String? meaning;
+  final bool symbolIsTarget;
+  final bool wordIsTarget;
+
+  const LegacyItemText({
+    required this.symbol,
+    required this.sound,
+    required this.word,
+    required this.meaning,
+    this.symbolIsTarget = false,
+    this.wordIsTarget = false,
+  });
+}
+
+/// Adapts a legacy [Item] to [medium] while preserving explicit target-language
+/// content and accounting for the inverted `word`/`meaning` semantics in the
+/// `english` subject (`word` = English, `meaning` = Kannada).
+LegacyItemText resolveLegacyItemText({
+  required String subjectId,
+  String? lessonId,
+  required Item item,
+  required TextbookMedium medium,
+  String separator = '\n',
+}) {
+  if (subjectId == 'kannada') {
+    // Target language: Kannada letter (symbol) and Kannada example word (word).
+    // Supporting meaning is English helper text.
+    final showEnglishAid =
+        medium == TextbookMedium.en || medium == TextbookMedium.bilingual;
+    return LegacyItemText(
+      symbol: item.symbol,
+      sound: item.sound,
+      word: item.word,
+      meaning: showEnglishAid ? item.meaning : null,
+      symbolIsTarget: true,
+      wordIsTarget: true,
+    );
+  }
+
+  if (subjectId == 'english') {
+    // Target language: English letter (symbol) and English word (word).
+    // Note: in `english`, `meaning` stores the Kannada gloss and `sound` stores
+    // the Kannada-script pronunciation aid.
+    final showKannadaAid =
+        medium == TextbookMedium.kn || medium == TextbookMedium.bilingual;
+    return LegacyItemText(
+      symbol: item.symbol,
+      sound: showKannadaAid ? item.sound : null,
+      word: item.word,
+      meaning: showKannadaAid ? item.meaning : null,
+      symbolIsTarget: true,
+      wordIsTarget: true,
+    );
+  }
+
+  if (subjectId == 'maths') {
+    if (lessonId == 'math_numerals') {
+      // Explicit target lesson: Kannada numerals (೧-೧೦).
+      return LegacyItemText(
+        symbol: item.symbol,
+        sound: medium == TextbookMedium.en ? null : item.sound,
+        word: formatStrictForMedium(
+          medium,
+          kn: item.word,
+          en: item.meaning,
+          separator: separator,
+        ),
+        meaning: null,
+        symbolIsTarget: true,
+      );
+    }
+
+    // Addition / subtraction: `symbol` is Kannada equation, `sound` is Arabic
+    // equation, `word` is Kannada sentence, `meaning` is English sentence.
+    return LegacyItemText(
+      symbol: formatStrictForMedium(
+        medium,
+        kn: item.symbol,
+        en: item.sound,
+        separator: separator,
+      ),
+      sound: null,
+      word: formatStrictForMedium(
+        medium,
+        kn: item.word,
+        en: item.meaning,
+        separator: separator,
+      ),
+      meaning: null,
+    );
+  }
+
+  // EVS (and any other ordinary bilingual subject): `word` = Kannada,
+  // `meaning` = English, `sound` = Latin transliteration of Kannada word.
+  final resolved = formatStrictForMedium(
+    medium,
+    kn: item.word,
+    en: item.meaning,
+    separator: separator,
+  );
+  return LegacyItemText(
+    symbol: resolved,
+    sound: medium == TextbookMedium.en ? null : item.sound,
+    word: resolved,
+    meaning: null,
+  );
 }
 
 /// A single flash-card or game item.
@@ -53,23 +181,87 @@ class Item {
   });
 }
 
-/// A multiple-choice quiz question.
+/// A multiple-choice quiz question supporting independent textbook medium
+/// rendering ([displayKn]/[displayEn], [optionsKn]/[optionsEn]).
 class Question {
   final String promptKn;
   final String promptEn;
   final String bigDisplay;
+  final String? bigDisplayKn;
+  final String? bigDisplayEn;
   final List<String> options;
+  final List<String>? optionsKn;
+  final List<String>? optionsEn;
   final int answerIndex;
   final double optionFontSize;
+  final String? explanationKn;
+  final String? explanationEn;
+  final QuestionDifficulty? difficulty;
+  final QuestionType? type;
+
+  /// When `true`, [options] intentionally remain in a fixed target language
+  /// (e.g., Kannada words in a Kannada lesson, English letters in an English
+  /// lesson, or Kannada-script pronunciations) regardless of textbook medium.
+  final bool preserveTargetOptions;
 
   const Question({
     required this.promptKn,
     required this.promptEn,
     required this.bigDisplay,
+    this.bigDisplayKn,
+    this.bigDisplayEn,
     required this.options,
+    this.optionsKn,
+    this.optionsEn,
     required this.answerIndex,
     this.optionFontSize = 20,
+    this.explanationKn,
+    this.explanationEn,
+    this.difficulty,
+    this.type,
+    this.preserveTargetOptions = false,
   });
+
+  String promptForMedium(TextbookMedium medium) =>
+      formatForMedium(medium, kn: promptKn, en: promptEn);
+
+  String displayForMedium(TextbookMedium medium) => formatForMedium(
+    medium,
+    kn: bigDisplayKn ?? bigDisplay,
+    en: bigDisplayEn ?? bigDisplay,
+  );
+
+  List<String> optionsForMedium(TextbookMedium medium) {
+    if (optionsKn == null && optionsEn == null) {
+      return options;
+    }
+    final knList = optionsKn ?? options;
+    final enList = optionsEn ?? options;
+    if (medium == TextbookMedium.kn) {
+      return knList;
+    }
+    if (medium == TextbookMedium.en) {
+      return enList;
+    }
+    return [
+      for (var i = 0; i < options.length; i++)
+        formatForMedium(
+          TextbookMedium.bilingual,
+          kn: i < knList.length ? knList[i] : options[i],
+          en: i < enList.length ? enList[i] : options[i],
+          separator: ' / ',
+        ),
+    ];
+  }
+
+  String? explanationForMedium(TextbookMedium medium) {
+    final kn = explanationKn ?? '';
+    final en = explanationEn ?? '';
+    if (kn.isEmpty && en.isEmpty) {
+      return null;
+    }
+    return formatForMedium(medium, kn: kn, en: en);
+  }
 }
 
 /// Converts a non-negative integer into Kannada digits (೦-೯).
@@ -118,6 +310,7 @@ const List<Subject> kSubjects = [
         subjectId: 'kannada',
         titleKn: 'ಸ್ವರಗಳು (೧೩)',
         titleEn: 'Vowels (13)',
+        isTargetLanguage: true,
         items: [
           Item(
             symbol: 'ಅ',
@@ -217,6 +410,7 @@ const List<Subject> kSubjects = [
         subjectId: 'kannada',
         titleKn: 'ವ್ಯಂಜನಗಳು (೨೦)',
         titleEn: 'Consonants (20)',
+        isTargetLanguage: true,
         items: [
           Item(
             symbol: 'ಕ',
@@ -375,6 +569,7 @@ const List<Subject> kSubjects = [
         subjectId: 'maths',
         titleKn: 'ಕನ್ನಡ ಸಂಖ್ಯೆಗಳು (೧-೧೦)',
         titleEn: 'Kannada Numerals (1-10)',
+        isTargetLanguage: true,
         items: [
           Item(
             symbol: '೧',
@@ -591,6 +786,7 @@ const List<Subject> kSubjects = [
         subjectId: 'english',
         titleKn: 'ಇಂಗ್ಲಿಷ್ ಅಕ್ಷರಗಳು (A-Z)',
         titleEn: 'Alphabet (A-Z)',
+        isTargetLanguage: true,
         items: [
           Item(
             symbol: 'A',
@@ -1004,10 +1200,47 @@ const List<Subject> kSubjects = [
 ];
 
 /// Freshly generates [count] randomized 4-option questions for [subjectId].
-List<Question> generateQuiz(String subjectId, {int count = 8}) {
+///
+/// For `maths`, delegates to the class-, topic-, and difficulty-aware
+/// [pickMathsQuestions] question bank instead of basic 1–10 emoji arithmetic.
+List<Question> generateQuiz(
+  String subjectId, {
+  int count = 8,
+  int? studentClass,
+  TextbookMedium? medium,
+  QuestionDifficulty? difficulty,
+  String? chapterId,
+}) {
   final random = Random();
   if (subjectId == 'maths') {
-    return _generateMathsQuiz(random, count);
+    final effectiveClass = studentClass ?? 4;
+    final effectiveMedium = medium ?? TextbookMedium.en;
+    final picked = pickMathsQuestions(
+      studentClass: effectiveClass,
+      difficulty: difficulty,
+      count: count,
+      chapterId: chapterId,
+      random: random,
+    );
+    return [
+      for (final q in picked)
+        Question(
+          promptKn: q.promptKn,
+          promptEn: q.promptEn,
+          bigDisplay: q.displayForMedium(effectiveMedium),
+          bigDisplayKn: q.displayKn,
+          bigDisplayEn: q.displayEn,
+          options: q.optionsForMedium(effectiveMedium),
+          optionsKn: q.optionsKn,
+          optionsEn: q.optionsEn,
+          answerIndex: q.answerIndex,
+          optionFontSize: q.optionFontSize,
+          explanationKn: q.explanationKn,
+          explanationEn: q.explanationEn,
+          difficulty: q.difficulty,
+          type: q.type,
+        ),
+    ];
   }
 
   final allItems = subjectItems(subjectId);
@@ -1028,128 +1261,135 @@ List<Question> generateQuiz(String subjectId, {int count = 8}) {
     final style = styles[i];
 
     if (subjectId == 'kannada') {
+      Question? q;
       if (style == 0) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಪದದ ಮೊದಲ ಅಕ್ಷರ ಯಾವುದು?',
-            promptEn: 'Which letter starts this word?',
-            bigDisplay: '${target.emoji}\n${target.word}',
-            valueOf: (item) => item.symbol,
-            optionFontSize: 28,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಪದದ ಮೊದಲ ಅಕ್ಷರ ಯಾವುದು?',
+          promptEn: 'Which letter starts this word?',
+          bigDisplay: '${target.emoji}\n${target.word}',
+          valueOf: (item) => item.symbol,
+          optionFontSize: 28,
+          preserveTargetOptions: true,
         );
       } else if (style == 1) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಚಿತ್ರಕ್ಕೆ ಸರಿಯಾದ ಕನ್ನಡ ಪದ ಆರಿಸಿ',
-            promptEn: 'Pick the Kannada word for this picture',
-            bigDisplay: target.emoji,
-            valueOf: (item) => item.word,
-            optionFontSize: 20,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಚಿತ್ರಕ್ಕೆ ಸರಿಯಾದ ಕನ್ನಡ ಪದ ಆರಿಸಿ',
+          promptEn: 'Pick the Kannada word for this picture',
+          bigDisplay: target.emoji,
+          valueOf: (item) => item.word,
+          optionFontSize: 20,
+          preserveTargetOptions: true,
         );
       } else {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: '"${target.symbol}" ಅಕ್ಷರದಿಂದ ಶುರುವಾಗುವ ಪದ ಯಾವುದು?',
-            promptEn: 'Which word starts with "${target.symbol}"?',
-            bigDisplay: target.symbol,
-            valueOf: (item) => item.word,
-            optionFontSize: 20,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: '"${target.symbol}" ಅಕ್ಷರದಿಂದ ಶುರುವಾಗುವ ಪದ ಯಾವುದು?',
+          promptEn: 'Which word starts with "${target.symbol}"?',
+          bigDisplay: target.symbol,
+          valueOf: (item) => item.word,
+          optionFontSize: 20,
+          preserveTargetOptions: true,
         );
       }
+      if (q != null) {
+        questions.add(q);
+      }
     } else if (subjectId == 'english') {
+      Question? q;
       if (style == 0) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಪದದ ಮೊದಲ ಇಂಗ್ಲಿಷ್ ಅಕ್ಷರ ಯಾವುದು?',
-            promptEn: 'Which letter starts this word?',
-            bigDisplay: '${target.emoji}\n${target.word}',
-            valueOf: (item) => item.symbol,
-            optionFontSize: 26,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಪದದ ಮೊದಲ ಇಂಗ್ಲಿಷ್ ಅಕ್ಷರ ಯಾವುದು?',
+          promptEn: 'Which letter starts this word?',
+          bigDisplay: '${target.emoji}\n${target.word}',
+          valueOf: (item) => item.symbol,
+          optionFontSize: 26,
+          preserveTargetOptions: true,
         );
       } else if (style == 1) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಚಿತ್ರದ ಇಂಗ್ಲಿಷ್ ಹೆಸರು ಯಾವುದು?',
-            promptEn: 'Which English word matches this picture?',
-            bigDisplay: target.emoji,
-            valueOf: (item) => item.word,
-            optionFontSize: 18,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಚಿತ್ರದ ಇಂಗ್ಲಿಷ್ ಹೆಸರು ಯಾವುದು?',
+          promptEn: 'Which English word matches this picture?',
+          bigDisplay: target.emoji,
+          valueOf: (item) => item.word,
+          optionFontSize: 18,
+          preserveTargetOptions: true,
         );
       } else {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಅಕ್ಷರದ ಕನ್ನಡ ಉಚ್ಚಾರಣೆ ಯಾವುದು?',
-            promptEn: 'How is this letter pronounced in Kannada?',
-            bigDisplay: target.symbol,
-            valueOf: (item) => item.sound,
-            optionFontSize: 22,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಅಕ್ಷರದ ಕನ್ನಡ ಉಚ್ಚಾರಣೆ ಯಾವುದು?',
+          promptEn: 'How is this letter pronounced in Kannada?',
+          bigDisplay: target.symbol,
+          valueOf: (item) => item.sound,
+          optionFontSize: 22,
+          preserveTargetOptions: true,
         );
+      }
+      if (q != null) {
+        questions.add(q);
       }
     } else {
       // EVS
+      Question? q;
       if (style == 0) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಇದನ್ನು ಕನ್ನಡದಲ್ಲಿ ಏನೆಂದು ಕರೆಯುತ್ತಾರೆ?',
-            promptEn: 'What is this called in Kannada?',
-            bigDisplay: target.emoji,
-            valueOf: (item) => item.word,
-            optionFontSize: 20,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಚಿತ್ರದ ಹೆಸರು ಏನು?',
+          promptEn: 'What is this picture called?',
+          bigDisplay: target.emoji,
+          valueOf: (item) => item.meaning,
+          valueOfKn: (item) => item.word,
+          valueOfEn: (item) => item.meaning,
+          optionFontSize: 18,
+          dedupMedium: medium,
         );
       } else if (style == 1) {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: '"${target.word}" ಚಿತ್ರವನ್ನು ಆರಿಸಿ',
-            promptEn: 'Pick the picture for "${target.word}"',
-            bigDisplay: target.word,
-            valueOf: (item) => item.emoji,
-            optionFontSize: 30,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: '"${target.word}" ಚಿತ್ರವನ್ನು ಆರಿಸಿ',
+          promptEn: 'Pick the picture for "${target.meaning}"',
+          bigDisplay: target.meaning,
+          bigDisplayKn: target.word,
+          bigDisplayEn: target.meaning,
+          valueOf: (item) => item.emoji,
+          optionFontSize: 30,
+          dedupMedium: medium,
         );
       } else {
-        questions.add(
-          _buildItemQuestion(
-            random: random,
-            pool: allItems,
-            target: target,
-            promptKn: 'ಈ ಚಿತ್ರದ ಇಂಗ್ಲಿಷ್ ಹೆಸರು ಯಾವುದು?',
-            promptEn: 'What is this called in English?',
-            bigDisplay: target.emoji,
-            valueOf: (item) => item.meaning,
-            optionFontSize: 18,
-          ),
+        q = _buildItemQuestion(
+          random: random,
+          pool: allItems,
+          target: target,
+          promptKn: 'ಈ ಚಿತ್ರದ ಇಂಗ್ಲಿಷ್ ಹೆಸರು ಯಾವುದು?',
+          promptEn: 'What is this called in English?',
+          bigDisplay: target.emoji,
+          valueOf: (item) => item.meaning,
+          optionFontSize: 18,
+          preserveTargetOptions: true,
         );
+      }
+      if (q != null) {
+        questions.add(q);
       }
     }
   }
@@ -1157,145 +1397,84 @@ List<Question> generateQuiz(String subjectId, {int count = 8}) {
   return questions;
 }
 
-Question _buildItemQuestion({
+/// Builds a 4-option question, deduplicating options using the *final rendered*
+/// display string for [dedupMedium]. Returns `null` if fewer than 4 distinct
+/// valid options are available.
+Question? _buildItemQuestion({
   required Random random,
   required List<Item> pool,
   required Item target,
   required String promptKn,
   required String promptEn,
   required String bigDisplay,
+  String? bigDisplayKn,
+  String? bigDisplayEn,
   required String Function(Item item) valueOf,
+  String Function(Item item)? valueOfKn,
+  String Function(Item item)? valueOfEn,
   required double optionFontSize,
+  bool preserveTargetOptions = false,
+  TextbookMedium? dedupMedium,
 }) {
-  final answer = valueOf(target);
-  final options = <String>[answer];
+  final effectiveMedium = dedupMedium ?? TextbookMedium.en;
+
+  String? renderedFor(Item item) {
+    if (!preserveTargetOptions && valueOfKn != null && valueOfEn != null) {
+      return formatStrictForMedium(
+        effectiveMedium,
+        kn: valueOfKn(item),
+        en: valueOfEn(item),
+        separator: ' / ',
+      );
+    }
+    final raw = valueOf(item).trim();
+    return raw.isEmpty ? null : raw;
+  }
+
+  final targetRendered = renderedFor(target);
+  if (targetRendered == null) {
+    return null;
+  }
+
+  final chosenItems = <Item>[target];
+  final seenRendered = <String>{targetRendered};
   final candidates = List<Item>.from(pool)..shuffle(random);
 
   for (final candidate in candidates) {
-    if (options.length >= 4) {
+    if (chosenItems.length >= 4) {
       break;
     }
-    final value = valueOf(candidate);
-    if (!options.contains(value)) {
-      options.add(value);
+    final rendered = renderedFor(candidate);
+    if (rendered != null && seenRendered.add(rendered)) {
+      chosenItems.add(candidate);
     }
   }
 
-  options.shuffle(random);
+  if (chosenItems.length < 4) {
+    return null;
+  }
+
+  chosenItems.shuffle(random);
+  final options = [for (final item in chosenItems) valueOf(item)];
+  final optionsKn = valueOfKn == null
+      ? null
+      : [for (final item in chosenItems) valueOfKn(item)];
+  final optionsEn = valueOfEn == null
+      ? null
+      : [for (final item in chosenItems) valueOfEn(item)];
+
   return Question(
     promptKn: promptKn,
     promptEn: promptEn,
     bigDisplay: bigDisplay,
+    bigDisplayKn: bigDisplayKn,
+    bigDisplayEn: bigDisplayEn,
     options: options,
-    answerIndex: options.indexOf(answer),
+    optionsKn: optionsKn,
+    optionsEn: optionsEn,
+    answerIndex: chosenItems.indexOf(target),
     optionFontSize: optionFontSize,
-  );
-}
-
-List<Question> _generateMathsQuiz(Random random, int count) {
-  const countEmojis = ['🍎', '⭐', '🍊', '🎈', '🌸', '⚽', '🍌', '🍇'];
-  final questions = <Question>[];
-
-  final kinds = <int>[
-    for (var i = 0; i < count; i++) i % 3,
-  ]..shuffle(random);
-
-  for (var i = 0; i < count; i++) {
-    final kind = kinds[i];
-    final emoji = countEmojis[random.nextInt(countEmojis.length)];
-
-    if (kind == 0) {
-      // Dynamic counting (1 to 10)
-      final answer = 1 + random.nextInt(10);
-      final display = List.filled(answer, emoji).join(' ');
-      questions.add(
-        _buildNumberQuestion(
-          random: random,
-          promptKn: 'ಇಲ್ಲಿ ಎಷ್ಟು ಚಿತ್ರಗಳಿವೆ?',
-          promptEn: 'How many pictures do you see?',
-          bigDisplay: display,
-          answer: answer,
-        ),
-      );
-    } else if (kind == 1) {
-      // Dynamic addition (within 10)
-      final a = 1 + random.nextInt(5);
-      final maxB = min(5, 10 - a);
-      final b = 1 + random.nextInt(maxB);
-      final answer = a + b;
-      final knExpr = '${toKannadaDigits(a)} + ${toKannadaDigits(b)} = ?';
-      final emojiExpr =
-          '${List.filled(a, emoji).join()}  +  ${List.filled(b, emoji).join()}';
-      questions.add(
-        _buildNumberQuestion(
-          random: random,
-          promptKn: 'ಕೂಡಿಸಿ ಉತ್ತರ ಆರಿಸಿ',
-          promptEn: 'Add and choose the answer',
-          bigDisplay: '$knExpr\n$emojiExpr',
-          answer: answer,
-        ),
-      );
-    } else {
-      // Dynamic subtraction (within 10, non-negative result)
-      final a = 2 + random.nextInt(9);
-      final b = 1 + random.nextInt(a);
-      final answer = a - b;
-      final knExpr = '${toKannadaDigits(a)} - ${toKannadaDigits(b)} = ?';
-      final emojiExpr =
-          '${List.filled(a, emoji).join()}  -  ${List.filled(b, emoji).join()}';
-      questions.add(
-        _buildNumberQuestion(
-          random: random,
-          promptKn: 'ಕಳೆದು ಉತ್ತರ ಆರಿಸಿ',
-          promptEn: 'Subtract and choose the answer',
-          bigDisplay: '$knExpr\n$emojiExpr',
-          answer: answer,
-        ),
-      );
-    }
-  }
-
-  return questions;
-}
-
-Question _buildNumberQuestion({
-  required Random random,
-  required String promptKn,
-  required String promptEn,
-  required String bigDisplay,
-  required int answer,
-}) {
-  final values = <int>{answer};
-  final offsets = [-3, -2, -1, 1, 2, 3]..shuffle(random);
-
-  for (final offset in offsets) {
-    if (values.length >= 4) {
-      break;
-    }
-    final candidate = answer + offset;
-    if (candidate >= 0 && candidate <= 12) {
-      values.add(candidate);
-    }
-  }
-
-  var fallback = 0;
-  while (values.length < 4) {
-    values.add(fallback);
-    fallback++;
-  }
-
-  final numericList = values.toList()..shuffle(random);
-  final options = [
-    for (final n in numericList) '${toKannadaDigits(n)} ($n)',
-  ];
-
-  return Question(
-    promptKn: promptKn,
-    promptEn: promptEn,
-    bigDisplay: bigDisplay,
-    options: options,
-    answerIndex: numericList.indexOf(answer),
-    optionFontSize: 22,
+    preserveTargetOptions: preserveTargetOptions,
   );
 }
 
@@ -1336,4 +1515,104 @@ List<Item> pickMemoryItems(String subjectId, {int count = 6}) {
 /// Returns up to [count] unique shuffled [Item]s for Drag and Match.
 List<Item> pickDragItems(String subjectId, {int count = 4}) {
   return _pickUniqueGameItems(subjectId, count);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 2 – Part 2: Class- & Medium-Aware Curriculum Registry (Facade)
+// ---------------------------------------------------------------------------
+
+/// Metadata entries for the Karnataka State Board curriculum subjects.
+/// Existing IDs (`kannada`, `maths`, `english`, `evs`) are preserved verbatim
+/// so historical student progress maps remain compatible.
+const List<CurriculumSubject> kCurriculumSubjects = kKarnatakaSubjects;
+
+/// Registry for verified class- and medium-specific chapters.
+/// Intentionally empty until official Karnataka State Board lesson content is
+/// authored and verified.
+const List<CurriculumChapter> kCurriculumChapters = [];
+
+/// Retrieves textbook edition records matching the supplied filters.
+/// Pass [academicYear] to avoid mixing editions from different years.
+List<TextbookRecord> getTextbooksFor({
+  String? subjectId,
+  int? studentClass,
+  TextbookMedium? medium,
+  LanguageSlot? languageSlot,
+  String? academicYear,
+  VerificationStatus? verificationStatus,
+  bool includeBilingual = true,
+}) {
+  return filterTextbooks(
+    records: kKarnatakaTextbooks,
+    subjectId: subjectId,
+    studentClass: studentClass,
+    medium: medium,
+    languageSlot: languageSlot,
+    academicYear: academicYear,
+    verificationStatus: verificationStatus,
+    includeBilingual: includeBilingual,
+  );
+}
+
+/// Returns distinct confirmed academic years available for the matching
+/// textbook records, sorted newest first.
+List<String> getTextbookAcademicYears({
+  String? subjectId,
+  int? studentClass,
+  TextbookMedium? medium,
+}) {
+  final scoped = filterTextbooks(
+    records: kKarnatakaTextbooks,
+    subjectId: subjectId,
+    studentClass: studentClass,
+    medium: medium,
+  );
+  return availableAcademicYears(scoped);
+}
+
+/// Returns the verified ordered chapter list for [textbook].
+List<TextbookChapterRef> getChaptersForTextbook(TextbookRecord textbook) {
+  return orderedChaptersForTextbook(textbook);
+}
+
+/// Retrieves curriculum subjects matching [studentClass] and [medium].
+List<CurriculumSubject> getSubjectsFor(
+  int studentClass,
+  TextbookMedium medium,
+) {
+  return filterSubjectsForClassAndMedium(
+    subjects: kCurriculumSubjects,
+    studentClass: studentClass,
+    medium: medium,
+  );
+}
+
+/// Retrieves verified curriculum chapters for [subjectId], [studentClass],
+/// and [medium]. Returns an empty list until chapters are populated.
+List<CurriculumChapter> getChaptersFor(
+  String subjectId,
+  int studentClass,
+  TextbookMedium medium,
+) {
+  return filterChaptersForSubjectClassAndMedium(
+    chapters: kCurriculumChapters,
+    subjectId: subjectId,
+    studentClass: studentClass,
+    medium: medium,
+  );
+}
+
+/// Convenience facade delegating to [lessonsForChapter].
+List<CurriculumLesson> getLessonsForChapter(CurriculumChapter chapter) {
+  return lessonsForChapter(chapter);
+}
+
+/// Convenience facade delegating to [questionsForLesson].
+List<CurriculumQuestion> getQuestionsForLesson(CurriculumLesson lesson) {
+  return questionsForLesson(lesson);
+}
+
+/// Convenience facade delegating to [supportedActivitiesForLesson].
+Set<ActivityType> getSupportedActivities(CurriculumLesson lesson) {
+  return supportedActivitiesForLesson(lesson);
 }

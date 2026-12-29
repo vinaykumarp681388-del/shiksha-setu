@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../content.dart';
+import '../strings.dart';
 import '../widgets.dart';
 import 'result_screen.dart';
 
@@ -34,7 +35,8 @@ class MemoryMatchScreen extends StatefulWidget {
 }
 
 class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
-  late List<_MemoryCard> _cards;
+  List<_MemoryCard> _cards = const [];
+  TextbookMedium? _lastMedium;
   int _totalPairs = 0;
   int _pairsFound = 0;
   int _moves = 0;
@@ -42,25 +44,45 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
   bool _busy = false;
 
   @override
-  void initState() {
-    super.initState();
-    _setupGame();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppScope.of(context);
+    final medium = resolveContentMedium(
+      studentMedium: app.current?.textbookMedium,
+      uiIsKannada: app.lang == Lang.kn,
+    );
+    if (_lastMedium != medium) {
+      _lastMedium = medium;
+      _setupGame(medium);
+    }
   }
 
-  void _setupGame() {
+  void _setupGame(TextbookMedium medium) {
     final items = pickMemoryItems(widget.subject.id, count: 6);
-    _totalPairs = items.length;
     final deck = <_MemoryCard>[];
+    var pairId = 0;
+    final lessonId = widget.subject.id == 'maths' ? 'math_numerals' : null;
 
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      final label = widget.subject.id == 'evs' ? item.word : item.symbol;
-      deck.add(_MemoryCard(pairId: i, text: label, isEmoji: false));
-      deck.add(_MemoryCard(pairId: i, text: item.emoji, isEmoji: true));
+    for (final item in items) {
+      final view = resolveLegacyItemText(
+        subjectId: widget.subject.id,
+        lessonId: lessonId,
+        item: item,
+        medium: medium,
+        separator: '\n',
+      );
+      final label = widget.subject.id == 'evs' ? view.word : view.symbol;
+      if (label == null || label.trim().isEmpty) {
+        continue;
+      }
+      deck.add(_MemoryCard(pairId: pairId, text: label, isEmoji: false));
+      deck.add(_MemoryCard(pairId: pairId, text: item.emoji, isEmoji: true));
+      pairId += 1;
     }
 
     deck.shuffle(Random());
     _cards = deck;
+    _totalPairs = pairId;
     _pairsFound = 0;
     _moves = 0;
     _firstIndex = null;
@@ -153,6 +175,43 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+
+    if (_totalPairs < 2) {
+      return AppPage(
+        title: app.t('memory_match'),
+        appBarColor: kOrange,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SoftCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('📭', style: TextStyle(fontSize: 44)),
+                  const SizedBox(height: 12),
+                  Text(
+                    app.t('content_not_available_title'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2433),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    style: kBigButton,
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(app.t('back')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return AppPage(
       title: app.t('memory_match'),

@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../content.dart';
+import '../strings.dart';
+import '../subject_assessment_models.dart';
+import '../subject_assessment_registry.dart';
 import '../widgets.dart';
+import 'curriculum_setup_screen.dart';
+import 'subject_assessment_screen.dart';
 import 'subject_screen.dart';
 import 'teacher_dashboard_screen.dart';
 
@@ -54,7 +59,7 @@ class HomeScreen extends StatelessWidget {
         IconButton(
           tooltip: app.t('teacher_area'),
           icon: const Icon(Icons.shield, color: Colors.white),
-          onPressed: () => showTeacherPinDialog(context),
+          onPressed: () => showTeacherLoginDialog(context),
         ),
       ],
       body: LayoutBuilder(
@@ -62,13 +67,6 @@ class HomeScreen extends StatelessWidget {
           final isWide = constraints.maxWidth >= 640;
           final horizontalPadding = isWide ? 24.0 : 16.0;
           const spacing = 14.0;
-
-          final subjectColumns = constraints.maxWidth >= 340 ? 2 : 1;
-          final subjectWidth = ((constraints.maxWidth -
-                      (horizontalPadding * 2) -
-                      (spacing * (subjectColumns - 1))) /
-                  subjectColumns)
-              .floorToDouble();
 
           final badgeColumns = constraints.maxWidth >= 560
               ? 3
@@ -78,6 +76,22 @@ class HomeScreen extends StatelessWidget {
                       (spacing * (badgeColumns - 1))) /
                   badgeColumns)
               .floorToDouble();
+
+          final availableAssessments = <SubjectAssessmentSpec>[];
+          final candidateSubjectIds = student.selectedSubjects.isNotEmpty
+              ? student.selectedSubjects.keys
+              : const ['science'];
+          for (final sid in candidateSubjectIds) {
+            final spec = findSubjectAssessment(
+              subjectId: sid,
+              studentClass: student.studentClass,
+              medium: student.textbookMedium,
+            );
+            if (spec != null &&
+                !availableAssessments.any((a) => a.id == spec.id)) {
+              availableAssessments.add(spec);
+            }
+          }
 
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(
@@ -117,11 +131,14 @@ class HomeScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              app.t('keep_learning'),
+                              student.studentClass == null
+                                  ? app.t('keep_learning')
+                                  : '${app.t('class_label')} '
+                                        '${app.lang == Lang.kn ? toKannadaDigits(student.studentClass!) : student.studentClass}',
                               style: const TextStyle(
                                 color: Colors.white70,
                                 fontSize: 15,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -165,39 +182,65 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
 
-                // Subjects Section
-                Text(
-                  app.t('subjects'),
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1F2433),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: spacing,
-                  runSpacing: spacing,
-                  children: [
-                    for (final subject in kSubjects)
-                      SizedBox(
-                        width: subjectWidth,
-                        child: _SubjectTile(
-                          subject: subject,
-                          title: app.t(subject.nameKey),
-                          progress: student.mastery(subject.id),
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SubjectScreen(subject: subject),
-                              ),
-                            );
-                          },
+                // My Subjects / Curriculum Setup Summary
+                _MySubjectsCard(
+                  student: student,
+                  onConfigure: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CurriculumSetupScreen(
+                          studentId: student.id,
                         ),
                       ),
-                  ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 26),
+                const SizedBox(height: 24),
+
+                // Optional Subject Assessment Section (shown only when a
+                // verified assessment matches this student's class & medium).
+                if (availableAssessments.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.assignment_turned_in_rounded,
+                        color: kIndigo,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          app.t('subject_assessment'),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1F2433),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final spec in availableAssessments) ...[
+                    _AssessmentHomeCard(
+                      spec: spec,
+                      lastResult: app.latestAssessmentResult(spec.id),
+                      onTap: () {
+                        final subj = app.findCurriculumSubject(spec.subjectId);
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SubjectAssessmentIntroScreen(
+                              spec: spec,
+                              accentColor:
+                                  subj?.color ?? const Color(0xFF00838F),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  const SizedBox(height: 14),
+                ],
 
                 // Badges Shelf
                 Text(
@@ -232,6 +275,218 @@ class HomeScreen extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _MySubjectsCard extends StatelessWidget {
+  final Student student;
+  final VoidCallback onConfigure;
+
+  const _MySubjectsCard({
+    required this.student,
+    required this.onConfigure,
+  });
+
+  String _mediumText(AppState app, TextbookMedium? medium) {
+    if (medium == null) {
+      return app.t('medium_not_set');
+    }
+    switch (medium) {
+      case TextbookMedium.kn:
+        return app.t('medium_kn');
+      case TextbookMedium.en:
+        return app.t('medium_en');
+      case TextbookMedium.bilingual:
+        return app.t('medium_bilingual');
+    }
+  }
+
+  String _slotShort(AppState app, LanguageSlot slot) {
+    switch (slot) {
+      case LanguageSlot.firstLanguage:
+        return app.t('slot_fl');
+      case LanguageSlot.secondLanguage:
+        return app.t('slot_sl');
+      case LanguageSlot.thirdLanguage:
+        return app.t('slot_tl');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final selected = student.selectedSubjects.values.toList();
+
+    return SoftCard(
+      color: Colors.white,
+      borderColor: kIndigo.withValues(alpha: 0.28),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.menu_book_rounded,
+                    color: kIndigo,
+                    size: 24,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          app.t('my_subjects'),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: kIndigo,
+                          ),
+                        ),
+                        Text(
+                          '${app.t('textbook_medium')}: '
+                          '${_mediumText(app, student.textbookMedium)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF5A6275),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              OutlinedButton.icon(
+                onPressed: onConfigure,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kIndigo,
+                  side: const BorderSide(color: kIndigo, width: 1.4),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
+                icon: const Icon(Icons.tune_rounded, size: 17),
+                label: Text(
+                  selected.isEmpty
+                      ? app.t('configure_subjects')
+                      : app.t('edit_subjects'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (selected.isEmpty)
+            Text(
+              app.t('no_subjects_selected'),
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: Color(0xFF6B7280),
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final cfg in selected)
+                  Builder(
+                    builder: (_) {
+                      final subj = app.findCurriculumSubject(cfg.subjectId);
+                      final name = subj != null
+                          ? app.t(subj.nameKey)
+                          : cfg.subjectId;
+                      final slotText = cfg.languageSlot == null
+                          ? ''
+                          : ' · ${_slotShort(app, cfg.languageSlot!)}';
+                      final editionText = cfg.textbookIds.isEmpty
+                          ? ''
+                          : ' (${cfg.textbookIds.length})';
+                      final chipColor = subj?.color ?? kIndigo;
+                      Subject? legacyMatch;
+                      for (final s in kSubjects) {
+                        if (s.id == cfg.subjectId) {
+                          legacyMatch = s;
+                          break;
+                        }
+                      }
+                      final canOpen = legacyMatch != null || subj != null;
+
+                      return Material(
+                        color: chipColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(999),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: !canOpen
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SubjectScreen(
+                                        subject: legacyMatch,
+                                        curriculumSubject: subj,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: chipColor.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${subj?.emoji ?? '📘'} $name$slotText$editionText',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: chipColor,
+                                  ),
+                                ),
+                                if (canOpen) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.arrow_forward_ios_rounded,
+                                    size: 11,
+                                    color: chipColor,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -289,73 +544,97 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _SubjectTile extends StatelessWidget {
-  final Subject subject;
-  final String title;
-  final double progress;
+class _AssessmentHomeCard extends StatelessWidget {
+  final SubjectAssessmentSpec spec;
+  final SubjectAssessmentResult? lastResult;
   final VoidCallback onTap;
 
-  const _SubjectTile({
-    required this.subject,
-    required this.title,
-    required this.progress,
+  const _AssessmentHomeCard({
+    required this.spec,
+    required this.lastResult,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    const accent = Color(0xFF00838F);
+
     return SoftCard(
-      color: subject.color.withValues(alpha: 0.08),
-      borderColor: subject.color.withValues(alpha: 0.38),
+      color: accent.withValues(alpha: 0.08),
+      borderColor: accent.withValues(alpha: 0.4),
       borderWidth: 1.5,
       padding: const EdgeInsets.all(16),
       onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: subject.color.withValues(alpha: 0.25),
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: accent.withValues(alpha: 0.28)),
+            ),
+            child: const Text('🎯', style: TextStyle(fontSize: 27)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      spec.titleEn,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kIndigo.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        app.t('subject_assessment_optional'),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: kIndigo,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  lastResult == null
+                      ? '${spec.chapters.length} chapters · ${spec.defaultQuestionCount} questions · ~${spec.suggestedDurationMinutes} min'
+                      : 'Last score: ${lastResult!.correctCount}/${lastResult!.totalQuestions} (${lastResult!.percentage}%) · Tap to review or retake',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF4F566B),
                   ),
                 ),
-                child: Text(
-                  subject.emoji,
-                  style: const TextStyle(fontSize: 26),
-                ),
-              ),
-              const Spacer(),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 16,
-                color: subject.color,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: subject.color,
+              ],
             ),
           ),
-          const SizedBox(height: 10),
-          SubjectProgressBar(
-            progress: progress,
-            color: subject.color,
-            showLabel: true,
+          const Icon(
+            Icons.arrow_forward_ios_rounded,
+            size: 16,
+            color: accent,
           ),
         ],
       ),

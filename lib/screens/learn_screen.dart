@@ -41,29 +41,77 @@ class _LearnScreenState extends State<LearnScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final items = widget.lesson.items;
-    final total = items.length;
+    final contentMedium = resolveContentMedium(
+      studentMedium: app.current?.textbookMedium,
+      uiIsKannada: app.lang == Lang.kn,
+    );
     final color = widget.subject.color;
-    final title = app.lang == Lang.kn
-        ? widget.lesson.titleKn
-        : widget.lesson.titleEn;
+    final title =
+        formatStrictForMedium(
+          contentMedium,
+          kn: widget.lesson.titleKn,
+          en: widget.lesson.titleEn,
+          separator: ' / ',
+        ) ??
+        app.t('content_not_available_title');
+
+    // Exclude items that have neither a symbol nor a word for this medium.
+    final resolvedEntries = <(Item, LegacyItemText)>[];
+    for (final item in widget.lesson.items) {
+      final view = resolveLegacyItemText(
+        subjectId: widget.subject.id,
+        lessonId: widget.lesson.id,
+        item: item,
+        medium: contentMedium,
+        separator: '\n',
+      );
+      if ((view.symbol != null && view.symbol!.isNotEmpty) ||
+          (view.word != null && view.word!.isNotEmpty)) {
+        resolvedEntries.add((item, view));
+      }
+    }
+    final total = resolvedEntries.length;
 
     if (total == 0) {
       return AppPage(
         title: title,
         appBarColor: color,
         body: Center(
-          child: ElevatedButton(
-            style: kBigButton,
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(app.t('back')),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SoftCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('📭', style: TextStyle(fontSize: 44)),
+                  const SizedBox(height: 12),
+                  Text(
+                    app.t('content_not_available_title'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2433),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    style: kBigButton,
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(app.t('back')),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
     }
 
-    final isFirst = _currentIndex == 0;
-    final isLast = _currentIndex == total - 1;
+    final safeIndex = _currentIndex.clamp(0, total - 1);
+    final isFirst = safeIndex == 0;
+    final isLast = safeIndex == total - 1;
 
     return AppPage(
       title: title,
@@ -78,7 +126,7 @@ class _LearnScreenState extends State<LearnScreen> {
               children: [
                 Expanded(
                   child: SubjectProgressBar(
-                    progress: (_currentIndex + 1) / total,
+                    progress: (safeIndex + 1) / total,
                     color: color,
                     height: 12,
                   ),
@@ -94,7 +142,7 @@ class _LearnScreenState extends State<LearnScreen> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '${_currentIndex + 1} / $total',
+                    '${safeIndex + 1} / $total',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -125,7 +173,12 @@ class _LearnScreenState extends State<LearnScreen> {
                     });
                   },
                   itemBuilder: (context, index) {
-                    final item = items[index];
+                    final (item, view) = resolvedEntries[index];
+                    final symbolText = view.symbol ?? '';
+                    final soundText = view.sound;
+                    final wordText = view.word;
+                    final meaningText = view.meaning;
+
                     return Center(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(
@@ -147,19 +200,25 @@ class _LearnScreenState extends State<LearnScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 // Symbol / Numeral / Equation
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    item.symbol,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 64,
-                                      fontWeight: FontWeight.w900,
-                                      color: color,
+                                if (symbolText.isNotEmpty) ...[
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      symbolText,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize:
+                                            contentMedium ==
+                                                    TextbookMedium.bilingual
+                                                ? 44
+                                                : 60,
+                                        fontWeight: FontWeight.w900,
+                                        color: color,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(height: 14),
+                                  const SizedBox(height: 14),
+                                ],
 
                                 // Large Emoji Visual
                                 FittedBox(
@@ -170,96 +229,113 @@ class _LearnScreenState extends State<LearnScreen> {
                                     style: const TextStyle(fontSize: 56),
                                   ),
                                 ),
-                                const SizedBox(height: 18),
 
-                                // Sound / Pronunciation Tag
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: color.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: color.withValues(alpha: 0.25),
+                                // Sound / Pronunciation Tag (when applicable)
+                                if (soundText != null &&
+                                    soundText.isNotEmpty) ...[
+                                  const SizedBox(height: 18),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
                                     ),
-                                  ),
-                                  child: Wrap(
-                                    alignment: WrapAlignment.center,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 6,
-                                    children: [
-                                      Icon(
-                                        Icons.volume_up_rounded,
-                                        size: 20,
-                                        color: color,
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: color.withValues(alpha: 0.25),
                                       ),
-                                      Text(
-                                        '${app.t('sound')}: ${item.sound}',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
+                                    ),
+                                    child: Wrap(
+                                      alignment: WrapAlignment.center,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 6,
+                                      children: [
+                                        Icon(
+                                          Icons.volume_up_rounded,
+                                          size: 20,
                                           color: color,
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          '${app.t('sound')}: $soundText',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: color,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 20),
+                                ],
 
-                                // Example Word & Meaning
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF6F8FC),
-                                    borderRadius: BorderRadius.circular(18),
+                                // Example Word & Meaning (when available)
+                                if ((wordText != null && wordText.isNotEmpty) ||
+                                    (meaningText != null &&
+                                        meaningText.isNotEmpty)) ...[
+                                  const SizedBox(height: 20),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF6F8FC),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        if (wordText != null &&
+                                            wordText.isNotEmpty) ...[
+                                          Text(
+                                            app.t('word'),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF6B7280),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            wordText,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF1F2433),
+                                            ),
+                                          ),
+                                        ],
+                                        if (wordText != null &&
+                                            wordText.isNotEmpty &&
+                                            meaningText != null &&
+                                            meaningText.isNotEmpty)
+                                          const Divider(height: 20),
+                                        if (meaningText != null &&
+                                            meaningText.isNotEmpty) ...[
+                                          Text(
+                                            app.t('meaning'),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF6B7280),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            meaningText,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF3E4659),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
-                                  child: Column(
-                                    children: [
-                                      Text(
-                                        app.t('word'),
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF6B7280),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        item.word,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFF1F2433),
-                                        ),
-                                      ),
-                                      const Divider(height: 20),
-                                      Text(
-                                        app.t('meaning'),
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF6B7280),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        item.meaning,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF3E4659),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -292,7 +368,7 @@ class _LearnScreenState extends State<LearnScreen> {
                         borderRadius: BorderRadius.circular(18),
                       ),
                     ),
-                    onPressed: isFirst ? null : () => _goTo(_currentIndex - 1),
+                    onPressed: isFirst ? null : () => _goTo(safeIndex - 1),
                     icon: const Icon(Icons.arrow_back_rounded),
                     label: Text(app.t('back')),
                   ),
@@ -312,7 +388,7 @@ class _LearnScreenState extends State<LearnScreen> {
                       if (isLast) {
                         Navigator.of(context).pop();
                       } else {
-                        _goTo(_currentIndex + 1);
+                        _goTo(safeIndex + 1);
                       }
                     },
                     icon: Icon(

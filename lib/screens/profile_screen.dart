@@ -1,40 +1,37 @@
+
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../content.dart';
+import '../strings.dart';
 import '../widgets.dart';
 import 'home_screen.dart';
 import 'teacher_dashboard_screen.dart';
 
-const List<String> _avatarOptions = [
-  '👧',
-  '👦',
-  '🐯',
-  '🦁',
-  '🐼',
-  '🐘',
-  '🦊',
-  '🐰',
-  '🦋',
-  '🦚',
-  '🌟',
-  '🚀',
-];
-
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  final int selectedClass;
+
+  const ProfileScreen({
+    super.key,
+    required this.selectedClass,
+  });
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final students = app.students;
+    final students = app.studentsInClass(selectedClass);
+    final classDisplay = app.lang == Lang.kn
+        ? toKannadaDigits(selectedClass)
+        : '$selectedClass';
+    final classTitle = '${app.t('class_label')} $classDisplay';
 
     return AppPage(
-      title: app.t('app_title'),
+      title: classTitle,
       actions: [
         IconButton(
           tooltip: app.t('teacher_area'),
           icon: const Icon(Icons.shield, color: Colors.white),
-          onPressed: () => showTeacherPinDialog(context),
+          onPressed: () => showTeacherLoginDialog(context),
         ),
       ],
       body: LayoutBuilder(
@@ -43,10 +40,15 @@ class ProfileScreen extends StatelessWidget {
           final columns = constraints.maxWidth >= 720
               ? 3
               : (constraints.maxWidth >= 340 ? 2 : 1);
+
           const spacing = 14.0;
           final horizontalPadding = isWide ? 24.0 : 16.0;
+
           final usableWidth =
-              constraints.maxWidth - (horizontalPadding * 2) - (spacing * (columns - 1));
+              constraints.maxWidth -
+              (horizontalPadding * 2) -
+              (spacing * (columns - 1));
+
           final cardWidth = (usableWidth / columns).floorToDouble();
 
           return SingleChildScrollView(
@@ -63,14 +65,17 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(20),
                   child: Row(
                     children: [
-                      const Text('🎓', style: TextStyle(fontSize: 40)),
+                      const Text(
+                        '🎓',
+                        style: TextStyle(fontSize: 40),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              app.t('app_title'),
+                              classTitle,
                               style: const TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w800,
@@ -92,26 +97,48 @@ class ProfileScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+
                 const SizedBox(height: 20),
+
                 if (students.isEmpty)
                   SoftCard(
                     padding: const EdgeInsets.all(28),
                     child: Column(
                       children: [
-                        const Text('👋', style: TextStyle(fontSize: 44)),
+                        const Text(
+                          '🏫',
+                          style: TextStyle(fontSize: 44),
+                        ),
                         const SizedBox(height: 12),
                         Text(
-                          app.t('no_students'),
+                          app.t('no_students_in_class'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1F2433),
                           ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          app.t('ask_teacher_add_student'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF5A6275),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton.icon(
+                          style: kBigButton,
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: Text(app.t('change_class')),
                         ),
                       ],
                     ),
                   )
-                else
+                else ...[
                   Wrap(
                     spacing: spacing,
                     runSpacing: spacing,
@@ -123,6 +150,7 @@ class ProfileScreen extends StatelessWidget {
                             student: student,
                             onTap: () {
                               app.selectStudent(student);
+
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => const HomeScreen(),
@@ -131,64 +159,31 @@ class ProfileScreen extends StatelessWidget {
                             },
                           ),
                         ),
-                      SizedBox(
-                        width: cardWidth,
-                        child: SoftCard(
-                          color: kIndigo.withValues(alpha: 0.05),
-                          borderColor: kIndigo.withValues(alpha: 0.35),
-                          borderWidth: 1.6,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 22,
-                          ),
-                          onTap: () => showDialog<void>(
-                            context: context,
-                            builder: (_) => const _AddStudentDialog(),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 64,
-                                height: 64,
-                                decoration: BoxDecoration(
-                                  color: kIndigo.withValues(alpha: 0.14),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.person_add_alt_1_rounded,
-                                  color: kIndigo,
-                                  size: 32,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                app.t('add_student'),
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: kIndigo,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-                if (students.isEmpty) ...[
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    style: kBigButton,
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => const _AddStudentDialog(),
+                  const SizedBox(height: 24),
+                  Center(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kIndigo,
+                        minimumSize: const Size(160, 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        side: const BorderSide(color: kIndigo, width: 1.6),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                      label: Text(app.t('change_class')),
                     ),
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: Text(app.t('add_student')),
                   ),
                 ],
               ],
@@ -212,12 +207,18 @@ class _StudentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SoftCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 18,
+      ),
       onTap: onTap,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AvatarBadge(emoji: student.avatar, size: 68),
+          AvatarBadge(
+            emoji: student.avatar,
+            size: 68,
+          ),
           const SizedBox(height: 12),
           Text(
             student.name,
@@ -234,130 +235,6 @@ class _StudentCard extends StatelessWidget {
           ScoreChip(score: student.score),
         ],
       ),
-    );
-  }
-}
-
-class _AddStudentDialog extends StatefulWidget {
-  const _AddStudentDialog();
-
-  @override
-  State<_AddStudentDialog> createState() => _AddStudentDialogState();
-}
-
-class _AddStudentDialogState extends State<_AddStudentDialog> {
-  final TextEditingController _nameController = TextEditingController();
-  String _selectedAvatar = _avatarOptions.first;
-  String? _errorText;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  void _save(AppState app) {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() {
-        _errorText = app.t('name_required');
-      });
-      return;
-    }
-    app.addStudent(name, _selectedAvatar);
-    Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: Text(app.t('add_student')),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _nameController,
-                textCapitalization: TextCapitalization.words,
-                autofocus: true,
-                onSubmitted: (_) => _save(app),
-                decoration: InputDecoration(
-                  labelText: app.t('enter_name'),
-                  hintText: app.t('name_hint'),
-                  errorText: _errorText,
-                  prefixIcon: const Icon(Icons.person_outline_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                app.t('choose_avatar'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final emoji in _avatarOptions)
-                    InkWell(
-                      onTap: () {
-                        setState(() {
-                          _selectedAvatar = emoji;
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(999),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _selectedAvatar == emoji
-                              ? kIndigo.withValues(alpha: 0.16)
-                              : const Color(0xFFF0F2F8),
-                          border: Border.all(
-                            color: _selectedAvatar == emoji
-                                ? kIndigo
-                                : Colors.transparent,
-                            width: 2.5,
-                          ),
-                        ),
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(app.t('cancel')),
-        ),
-        ElevatedButton(
-          style: kBigButton,
-          onPressed: () => _save(app),
-          child: Text(app.t('add')),
-        ),
-      ],
     );
   }
 }
