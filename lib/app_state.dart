@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'auth_helper.dart';
 import 'content.dart';
 import 'strings.dart';
 import 'subject_assessment_models.dart';
@@ -12,6 +13,9 @@ import 'subject_assessment_models.dart';
 /// Represents a single student profile and their offline progress.
 class Student {
   final String id;
+  String? loginId;
+  String? passwordSalt;
+  String? passwordHash;
   String name;
   String avatar;
   int? studentClass;
@@ -29,6 +33,9 @@ class Student {
 
   Student({
     required this.id,
+    this.loginId,
+    this.passwordSalt,
+    this.passwordHash,
     required this.name,
     required this.avatar,
     this.studentClass,
@@ -49,6 +56,15 @@ class Student {
        total = total ?? <String, int>{},
        badges = badges ?? <String>{},
        assessmentResults = assessmentResults ?? <SubjectAssessmentResult>[];
+
+  /// Whether this student account has a unique login ID and credential hash.
+  bool get hasCredentials =>
+      loginId != null &&
+      loginId!.isNotEmpty &&
+      passwordSalt != null &&
+      passwordSalt!.isNotEmpty &&
+      passwordHash != null &&
+      passwordHash!.isNotEmpty;
 
   /// Student level increases every 100 points.
   int get level => (score ~/ 100) + 1;
@@ -80,6 +96,9 @@ class Student {
   /// Serializes this student to a JSON-compatible map.
   Map<String, dynamic> toJson() => {
     'id': id,
+    'loginId': loginId,
+    'passwordSalt': passwordSalt,
+    'passwordHash': passwordHash,
     'name': name,
     'avatar': avatar,
     'studentClass': studentClass,
@@ -143,8 +162,15 @@ class Student {
       }
     }
 
+    final rawLoginId = json['loginId']?.toString().trim();
+    final rawSalt = json['passwordSalt']?.toString();
+    final rawHash = json['passwordHash']?.toString();
+
     return Student(
       id: (json['id'] ?? '').toString(),
+      loginId: (rawLoginId != null && rawLoginId.isNotEmpty) ? rawLoginId : null,
+      passwordSalt: (rawSalt != null && rawSalt.isNotEmpty) ? rawSalt : null,
+      passwordHash: (rawHash != null && rawHash.isNotEmpty) ? rawHash : null,
       name: (json['name'] ?? '').toString(),
       avatar: (json['avatar'] ?? '👧').toString(),
       studentClass: validClass,
@@ -245,6 +271,7 @@ class AppState extends ChangeNotifier {
   static const int maxClass = 10;
   static const String _langKey = 'shiksha_lang';
   static const String _studentsKey = 'shiksha_students';
+  static const String _activeStudentIdKey = 'shiksha_active_student_id';
   static const List<String> _requiredSubjects = [
     'kannada',
     'maths',
@@ -255,6 +282,7 @@ class AppState extends ChangeNotifier {
   Lang lang = Lang.kn;
   List<Student> students = [];
   Student? current;
+  String? _activeStudentId;
 
   SharedPreferences? _prefs;
 
@@ -283,12 +311,15 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    if (students.isEmpty) {
-      students = [
-        Student(id: 'sample_1', name: 'ಅನನ್ಯಾ', avatar: '👧'),
-        Student(id: 'sample_2', name: 'ಕಾರ್ತಿಕ್', avatar: '👦'),
-      ];
-      await _save();
+    final savedActiveId = _prefs!.getString(_activeStudentIdKey);
+    if (savedActiveId != null && savedActiveId.isNotEmpty) {
+      for (final s in students) {
+        if (s.id == savedActiveId) {
+          current = s;
+          _activeStudentId = s.id;
+          break;
+        }
+      }
     }
 
     notifyListeners();
@@ -300,6 +331,12 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_langKey, lang == Lang.en ? 'en' : 'kn');
     final encoded = jsonEncode(students.map((s) => s.toJson()).toList());
     await prefs.setString(_studentsKey, encoded);
+    final activeId = _activeStudentId;
+    if (activeId != null && activeId.isNotEmpty) {
+      await prefs.setString(_activeStudentIdKey, activeId);
+    } else {
+      await prefs.remove(_activeStudentIdKey);
+    }
   }
 
   void _changed() {
@@ -313,10 +350,155 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  /// Selects the active student profile.
+  /// Selects and persists the active student profile.
   void selectStudent(Student s) {
     current = s;
-    notifyListeners();
+    _activeStudentId = s.id;
+    _changed();
+  }
+
+  /// Returns `true` if a student account already uses [loginId]
+  /// (case-insensitive).
+  bool isLoginIdTaken(String loginId) {
+    final normalized = AuthHelper.normalizeLoginId(loginId);
+    if (normalized.isEmpty) {
+      return false;
+    }
+    return students.any(
+      (s) =>
+          s.loginId != null &&
+          AuthHelper.normalizeLoginId(s.loginId!) == normalized,
+    );
+  }
+
+  /// Registers a new student account with a unique [loginId] and salted
+  /// SHA-256 hashed [password], persists it locally, and logs the student in.
+  ///
+  /// Returns `null` if [loginId] is already taken or invalid.
+  Student? registerStudentAccount({
+    required String loginId,
+    required String password,
+    required String name,
+    required String avatar,
+    required int studentClass,
+    TextbookMedium? textbookMedium,
+  }) {
+    final normalizedId = AuthHelper.normalizeLoginId(loginId);
+    final trimmedName = name.trim();
+    if (normalizedId.isEmpty ||
+        password.length < 4 ||
+        trimmedName.isEmpty ||
+        isLoginIdTaken(normalizedId)) {
+      return null;
+    }
+    _validateClass(studentClass);
+    final salt = AuthHelper.generateSalt();
+    final hash = AuthHelper.hashSecret(password, salt);
+    final student = Student(
+      id: 's_${DateTime.now().microsecondsSinceEpoch}',
+      loginId: normalizedId,
+      passwordSalt: salt,
+      passwordHash: hash,
+      name: trimmedName,
+      avatar: avatar,
+      studentClass: studentClass,
+      textbookMedium: textbookMedium,
+    );
+    students.add(student);
+    current = student;
+    _activeStudentId = student.id;
+    _changed();
+    return student;
+  }
+
+  /// Authenticates a student using their unique [loginId] and [password].
+  /// Returns the matching [Student] on success, or `null` if credentials are
+  /// invalid or do not match any registered account.
+  Student? loginStudent(String loginId, String password) {
+    final normalizedId = AuthHelper.normalizeLoginId(loginId);
+    if (normalizedId.isEmpty || password.isEmpty) {
+      return null;
+    }
+    for (final s in students) {
+      if (s.loginId == null || !s.hasCredentials) {
+        continue;
+      }
+      if (AuthHelper.normalizeLoginId(s.loginId!) == normalizedId) {
+        if (AuthHelper.verifySecret(
+          password,
+          s.passwordSalt!,
+          s.passwordHash!,
+        )) {
+          current = s;
+          _activeStudentId = s.id;
+          _changed();
+          return s;
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// Logs out the currently active student session without deleting the
+  /// student's account, profile, progress, quiz results, or assessments.
+  void logoutStudent() {
+    current = null;
+    _activeStudentId = null;
+    _changed();
+  }
+
+  /// Creates a new student profile, persists it, and sets it as the active
+  /// student immediately (single-student onboarding flow).
+  Student createAndActivateStudent(
+    String name,
+    String avatar, {
+    required int studentClass,
+    TextbookMedium? textbookMedium,
+  }) {
+    _validateClass(studentClass);
+    final trimmed = name.trim();
+    final student = Student(
+      id: 's_${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      avatar: avatar,
+      studentClass: studentClass,
+      textbookMedium: textbookMedium,
+    );
+    students.add(student);
+    current = student;
+    _activeStudentId = student.id;
+    _changed();
+    return student;
+  }
+
+  /// Updates the personal profile fields (name, avatar, class) of the student
+  /// matching [studentId] without altering other students or progress data.
+  void updateStudentProfile(
+    String studentId, {
+    String? name,
+    String? avatar,
+    int? studentClass,
+  }) {
+    final index = students.indexWhere((s) => s.id == studentId);
+    if (index == -1) {
+      return;
+    }
+    final student = students[index];
+    if (name != null) {
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) {
+        student.name = trimmed;
+      }
+    }
+    if (avatar != null && avatar.isNotEmpty) {
+      student.avatar = avatar;
+    }
+    if (studentClass != null) {
+      _validateClass(studentClass);
+      student.studentClass = studentClass;
+    }
+    _changed();
   }
 
   /// Returns all students assigned to [studentClass] (1 to 10).
@@ -503,6 +685,9 @@ class AppState extends ChangeNotifier {
     students.removeWhere((s) => s.id == id);
     if (current?.id == id) {
       current = null;
+      _activeStudentId = null;
+    } else if (_activeStudentId == id) {
+      _activeStudentId = null;
     }
     _changed();
   }

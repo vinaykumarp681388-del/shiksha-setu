@@ -150,6 +150,81 @@ const Map<String, List<String>> _texts = {
     'No unassigned students.',
   ],
 
+  // Single-student setup, login, logout & My Profile
+  'student_login_title': ['ವಿದ್ಯಾರ್ಥಿ ಲಾಗಿನ್', 'Student Login'],
+  'student_login_subtitle': [
+    'ಮುಂದುವರಿಯಲು ನಿಮ್ಮ ವಿದ್ಯಾರ್ಥಿ ಐಡಿ ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ.',
+    'Sign in with your Student ID and password to continue.',
+  ],
+  'student_name_label': ['ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು', 'Student Name'],
+  'login_id_label': ['ವಿದ್ಯಾರ್ಥಿ ಐಡಿ', 'Student ID'],
+  'login_id_hint': ['ಉದಾ: st101, 2026-045', 'e.g. st101, 2026-045'],
+  'login_id_required': [
+    'ದಯವಿಟ್ಟು ವಿದ್ಯಾರ್ಥಿ ಐಡಿ ನಮೂದಿಸಿ',
+    'Please enter a Student ID',
+  ],
+  'login_id_taken': [
+    'ಈ ವಿದ್ಯಾರ್ಥಿ ಐಡಿ ಈಗಾಗಲೇ ಬಳಕೆಯಲ್ಲಿದೆ. ಬೇರೊಂದು ನಮೂದಿಸಿ.',
+    'This Student ID is already registered. Please enter another.',
+  ],
+  'login_id_invalid': [
+    'ವಿದ್ಯಾರ್ಥಿ ಐಡಿಯಲ್ಲಿ ಅಕ್ಷರಗಳು, ಸಂಖ್ಯೆಗಳು, . _ - ಮಾತ್ರ ಬಳಸಿ (ಕನಿಷ್ಠ 3 ಅಕ್ಷರ).',
+    'Use at least 3 characters (letters, numbers, . _ - only).',
+  ],
+  'password_label': ['ಪಾಸ್‌ವರ್ಡ್', 'Password'],
+  'password_hint': ['ಕನಿಷ್ಠ 4 ಅಕ್ಷರಗಳು', 'At least 4 characters'],
+  'password_required': [
+    'ದಯವಿಟ್ಟು ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ (ಕನಿಷ್ಠ 4 ಅಕ್ಷರ)',
+    'Please enter a password (at least 4 characters)',
+  ],
+  'confirm_password_label': ['ಪಾಸ್‌ವರ್ಡ್ ದೃಢೀಕರಿಸಿ', 'Confirm Password'],
+  'password_mismatch': [
+    'ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಹೊಂದಾಣಿಕೆಯಾಗುತ್ತಿಲ್ಲ',
+    'Passwords do not match',
+  ],
+  'login_button': ['ಲಾಗಿನ್', 'Log In'],
+  'invalid_credentials': [
+    'ತಪ್ಪು ವಿದ್ಯಾರ್ಥಿ ಐಡಿ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್.',
+    'Incorrect Student ID or password.',
+  ],
+  'no_account_register': [
+    'ಹೊಸ ವಿದ್ಯಾರ್ಥಿಯೇ? ಖಾತೆ ರಚಿಸಿ',
+    'New student? Create account',
+  ],
+  'have_account_login': [
+    'ಈಗಾಗಲೇ ಖಾತೆ ಇದೆಯೇ? ಲಾಗಿನ್ ಮಾಡಿ',
+    'Already have an account? Log in',
+  ],
+  'logout': ['ಲಾಗ್ ಔಟ್', 'Log Out'],
+  'confirm_logout_title': ['ಲಾಗ್ ಔಟ್ ಮಾಡಬೇಕೇ?', 'Log Out?'],
+  'confirm_logout_msg': [
+    'ನಿಮ್ಮ ಖಾತೆ, ಅಂಕಗಳು ಮತ್ತು ಕಲಿಕಾ ಪ್ರಗತಿ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತವೆ. ಮತ್ತೊಂದು ಖಾತೆಯಿಂದ ಲಾಗಿನ್ ಮಾಡಲು ನೀವು ಲಾಗ್ ಔಟ್ ಆಗುತ್ತೀರಿ.',
+    'Your account, scores, and learning progress will stay saved. You will return to the login screen so you or another student can sign in.',
+  ],
+  'offline_auth_note': [
+    'ಖಾತೆಗಳು ಈ ಸಾಧನದಲ್ಲಿ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತವೆ. ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಸುರಕ್ಷಿತ ಹ್ಯಾಶ್ ರೂಪದಲ್ಲಿ ಮಾತ್ರ ಸಂಗ್ರಹಿಸಲಾಗುತ್ತದೆ.',
+    'Accounts are stored offline on this device. Passwords are stored as salted hashes, not plaintext.',
+  ],
+  'student_setup_title': ['ವಿದ್ಯಾರ್ಥಿ ನೋಂದಣಿ', 'Student Registration'],
+  'student_setup_subtitle': [
+    'ನಿಮ್ಮ ವೈಯಕ್ತಿಕ ಕಲಿಕಾ ಪ್ರೊಫೈಲ್ ರಚಿಸಿ ಪ್ರಾರಂಭಿಸಿ.',
+    'Create your personal learning profile to get started.',
+  ],
+  'start_learning': ['ಕಲಿಯಲು ಪ್ರಾರಂಭಿಸಿ', 'Start Learning'],
+  'my_profile': ['ನನ್ನ ಪ್ರೊಫೈಲ್', 'My Profile'],
+  'my_progress': ['ನನ್ನ ಪ್ರಗತಿ', 'My Progress'],
+  'edit_profile': ['ಪ್ರೊಫೈಲ್ ಬದಲಿಸಿ', 'Edit Profile'],
+  'save': ['ಉಳಿಸಿ', 'Save'],
+  'profile_updated': ['ಪ್ರೊಫೈಲ್ ನವೀಕರಿಸಲಾಗಿದೆ!', 'Profile updated!'],
+  'setup_required_msg': [
+    'ಮುಂದುವರಿಯಲು ನಿಮ್ಮ ವಿದ್ಯಾರ್ಥಿ ಖಾತೆಗೆ ಲಾಗಿನ್ ಮಾಡಿ.',
+    'Please log in to your student account to continue.',
+  ],
+  'go_to_setup': ['ಲಾಗಿನ್ ಪುಟಕ್ಕೆ ಹೋಗಿ', 'Go to Login'],
+  'subject_wise_progress': ['ವಿಷಯವಾರು ಪ್ರಗತಿ', 'Subject-wise Progress'],
+  'badges_earned_count': ['ಗಳಿಸಿದ ಪದಕಗಳು', 'Badges Earned'],
+  'assessments_completed': ['ಪೂರ್ಣಗೊಳಿಸಿದ ಮೌಲ್ಯಮಾಪನಗಳು', 'Assessments Taken'],
+
   // Profile screen
   'who_is_learning': ['ಇಂದು ಯಾರು ಕಲಿಯುತ್ತಿದ್ದಾರೆ?', 'Who is learning today?'],
   'add_student': ['ವಿದ್ಯಾರ್ಥಿಯನ್ನು ಸೇರಿಸಿ', 'Add Student'],

@@ -117,8 +117,7 @@ class ClassSelectionScreen extends StatelessWidget {
                           onTap: () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    ProfileScreen(selectedClass: cls),
+                                builder: (_) => const ProfileScreen(),
                               ),
                             );
                           },

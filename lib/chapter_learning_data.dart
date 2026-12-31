@@ -2,6 +2,10 @@ import 'curriculum_models.dart';
 import 'data/c10_maths_ch1_data.dart';
 import 'data/c10_maths_ch2_data.dart';
 import 'data/c10_maths_ch3_data.dart';
+import 'data/c10_maths_ch4_data.dart';
+import 'data/c10_maths_ch5_data.dart';
+import 'data/c10_maths_ch6_data.dart';
+import 'data/c10_maths_ch7_data.dart';
 import 'data/c10_maths_ch8_data.dart';
 import 'data/c10_maths_ch9_data.dart';
 import 'data/c10_maths_ch10_data.dart';
@@ -183,6 +187,10 @@ const List<ChapterLearningContent> kChapterLearningContents = [
   c10MathsCh1En,
   c10MathsCh2En,
   c10MathsCh3En,
+  c10MathsCh4En,
+  c10MathsCh5En,
+  c10MathsCh6En,
+  c10MathsCh7En,
   // Class 10 Mathematics English Part 2 (ktbs_c10_en_maths_p2_2026_27)
   c10MathsCh8En,
   c10MathsCh9En,

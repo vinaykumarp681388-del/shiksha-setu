@@ -7,6 +7,8 @@ import '../subject_assessment_models.dart';
 import '../subject_assessment_registry.dart';
 import '../widgets.dart';
 import 'curriculum_setup_screen.dart';
+import 'profile_screen.dart';
+import 'student_login_screen.dart';
 import 'subject_assessment_screen.dart';
 import 'subject_screen.dart';
 import 'teacher_dashboard_screen.dart';
@@ -32,7 +34,7 @@ class HomeScreen extends StatelessWidget {
                   const Text('🙋', style: TextStyle(fontSize: 44)),
                   const SizedBox(height: 12),
                   Text(
-                    app.t('who_is_learning'),
+                    app.t('setup_required_msg'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 18,
@@ -40,10 +42,18 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  ElevatedButton(
+                  ElevatedButton.icon(
                     style: kBigButton,
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(app.t('back')),
+                    onPressed: () {
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const StudentLoginScreen(),
+                        ),
+                        (_) => false,
+                      );
+                    },
+                    icon: const Icon(Icons.login_rounded),
+                    label: Text(app.t('go_to_setup')),
                   ),
                 ],
               ),
@@ -56,6 +66,17 @@ class HomeScreen extends StatelessWidget {
     return AppPage(
       title: app.t('app_title'),
       actions: [
+        IconButton(
+          tooltip: app.t('my_profile'),
+          icon: const Icon(Icons.person_rounded, color: Colors.white),
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ProfileScreen(),
+              ),
+            );
+          },
+        ),
         IconButton(
           tooltip: app.t('teacher_area'),
           icon: const Icon(Icons.shield, color: Colors.white),
@@ -101,18 +122,37 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Greeting Banner
+                // Greeting Banner (tap to open My Profile)
                 SoftCard(
                   color: kIndigo,
                   borderColor: kIndigo,
                   padding: const EdgeInsets.all(20),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ProfileScreen(),
+                      ),
+                    );
+                  },
                   child: Row(
                     children: [
-                      AvatarBadge(
-                        emoji: student.avatar,
-                        size: 64,
-                        backgroundColor: Colors.white,
-                        borderColor: Colors.white70,
+                      Container(
+                        width: 60,
+                        height: 60,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white70,
+                            width: 2,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.person_rounded,
+                          size: 34,
+                          color: kIndigo,
+                        ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -143,6 +183,11 @@ class HomeScreen extends StatelessWidget {
                             ),
                           ],
                         ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Colors.white70,
+                        size: 28,
                       ),
                     ],
                   ),

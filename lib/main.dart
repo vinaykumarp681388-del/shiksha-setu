@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
-import 'screens/class_selection_screen.dart';
+import 'screens/home_screen.dart';
+import 'screens/student_login_screen.dart';
 import 'widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -60,7 +61,9 @@ class ShikshaSetuApp extends StatelessWidget {
           bodyLarge: TextStyle(fontSize: 16),
         ),
       ),
-      home: const ClassSelectionScreen(),
+      home: app.current != null
+          ? const HomeScreen()
+          : const StudentLoginScreen(),
     );
   }
 }
